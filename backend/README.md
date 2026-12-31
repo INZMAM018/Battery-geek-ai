@@ -64,8 +64,35 @@ python -m app.simulator.run --fault-probability 0.15
 
 ## Run the Tests
 
-No Supabase credentials are required for unit tests:
+No Supabase or Gemini credentials are required for unit tests:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+---
+
+## Diagnostic & Safe Recovery Agent (FastAPI)
+
+Configure Gemini in `backend/.env` (optional — a safe deterministic fallback is used automatically if `GEMINI_API_KEY` is missing or unavailable):
+
+```env
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-2.5-flash
+CORS_ORIGINS=http://localhost:5173
+```
+
+Start the API server:
+
+```powershell
+uvicorn app.main:app --reload --port 8000
+```
+
+Interactive docs: `http://localhost:8000/docs`
+
+### Endpoints
+- `GET /health` — backend health check.
+- `POST /api/incidents/{incident_id}/analyze` — loads the incident, station snapshot, historical telemetry, and previous incidents from Supabase; runs Gemini (or deterministic fallback); validates safety & schema; saves structured JSON into `incidents.ai_recommendation`.
+- `POST /api/incidents/{incident_id}/transition` — moves an incident through the controlled workflow:
+  `DETECTED -> INVESTIGATING -> ESCALATED -> REPAIR_IN_PROGRESS -> VERIFYING -> RESOLVED`
+  *(Closing requires non-empty `verification_evidence` from a human/verified actor; an LLM response can never close an incident.)*

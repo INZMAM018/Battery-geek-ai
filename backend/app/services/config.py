@@ -20,10 +20,17 @@ class BackendConfig:
     interval_seconds: float = 5.0
     fault_probability: float = 0.0
     request_timeout_seconds: float = 10.0
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    cors_origins: tuple[str, ...] = ("http://localhost:5173",)
 
     @property
     def is_supabase_configured(self) -> bool:
         return bool(self.supabase_url and self.supabase_key)
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key)
 
 
 def load_config(env_path: Path | None = None) -> BackendConfig:
@@ -48,6 +55,12 @@ def load_config(env_path: Path | None = None) -> BackendConfig:
         raise ValueError("SIMULATOR_FAULT_PROBABILITY must be between 0.0 and 1.0.")
 
     timeout = float(os.getenv("SUPABASE_TIMEOUT_SECONDS", "10"))
+    gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173")
+    cors_origins = tuple(
+        origin.strip() for origin in raw_origins.split(",") if origin.strip()
+    ) or ("http://localhost:5173",)
 
     return BackendConfig(
         supabase_url=raw_url,
@@ -55,4 +68,7 @@ def load_config(env_path: Path | None = None) -> BackendConfig:
         interval_seconds=interval,
         fault_probability=fault_prob,
         request_timeout_seconds=timeout,
+        gemini_api_key=gemini_api_key,
+        gemini_model=gemini_model,
+        cors_origins=cors_origins,
     )

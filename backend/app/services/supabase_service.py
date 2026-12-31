@@ -7,7 +7,8 @@ and avoids heavy compiled SDK dependencies.
 from __future__ import annotations
 
 import logging
-from typing import Iterable
+from datetime import datetime, timezone
+from typing import Any, Iterable
 
 import requests
 
@@ -92,6 +93,106 @@ class SupabaseService:
         self.upsert_stations(readings)
         self.insert_telemetry(readings)
         logger.info("Saved %d simulated readings to Supabase.", len(readings))
+
+    def get_incident(self, incident_id: str) -> dict[str, Any] | None:
+        """Fetch a single incident row by ID."""
+        url = f"{self._base_url}/rest/v1/incidents"
+        response = self._session.get(
+            url,
+            params={"id": f"eq.{incident_id}", "select": "*", "limit": "1"},
+            headers=self._headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(response, f"get incident {incident_id}")
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def get_station(self, station_id: str) -> dict[str, Any] | None:
+        """Fetch the latest station snapshot by ID."""
+        url = f"{self._base_url}/rest/v1/stations"
+        response = self._session.get(
+            url,
+            params={"id": f"eq.{station_id}", "select": "*", "limit": "1"},
+            headers=self._headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(response, f"get station {station_id}")
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def get_recent_telemetry(
+        self,
+        station_id: str,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Fetch recent historical telemetry rows for one station."""
+        url = f"{self._base_url}/rest/v1/telemetry"
+        response = self._session.get(
+            url,
+            params={
+                "station_id": f"eq.{station_id}",
+                "select": "*",
+                "order": "recorded_at.desc",
+                "limit": str(limit),
+            },
+            headers=self._headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(response, f"get telemetry for {station_id}")
+        return list(response.json())
+
+    def get_previous_incidents(
+        self,
+        station_id: str,
+        exclude_incident_id: str | None = None,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Fetch prior incidents for the same station to provide context."""
+        params: dict[str, str] = {
+            "station_id": f"eq.{station_id}",
+            "select": "id,title,category,severity,status,detected_at,updated_at,summary",
+            "order": "detected_at.desc",
+            "limit": str(limit),
+        }
+        if exclude_incident_id:
+            params["id"] = f"neq.{exclude_incident_id}"
+
+        url = f"{self._base_url}/rest/v1/incidents"
+        response = self._session.get(
+            url,
+            params=params,
+            headers=self._headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(
+            response, f"get previous incidents for {station_id}"
+        )
+        return list(response.json())
+
+    def update_incident_diagnosis(
+        self,
+        incident_id: str,
+        db_status: str,
+        ai_recommendation: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist validated diagnostic JSON and safe status update."""
+        url = f"{self._base_url}/rest/v1/incidents"
+        headers = {**self._headers, "Prefer": "return=representation"}
+        payload = {
+            "status": db_status,
+            "ai_recommendation": ai_recommendation,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        response = self._session.patch(
+            url,
+            params={"id": f"eq.{incident_id}"},
+            json=payload,
+            headers=headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(response, f"update incident {incident_id}")
+        rows = response.json()
+        return rows[0] if rows else payload
 
     @staticmethod
     def _raise_for_supabase_error(
