@@ -13,6 +13,7 @@ import logging
 import signal
 from types import FrameType
 
+from app.detection import AnomalyDetector, IncidentCreator
 from app.models import FaultScenario
 from app.services import SupabaseService, load_config
 from app.simulator.engine import DEFAULT_STATIONS, TelemetrySimulator
@@ -76,6 +77,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional number of cycles before injected faults auto-clear.",
     )
+    parser.add_argument(
+        "--no-detect",
+        action="store_true",
+        help="Disable automatic anomaly detection and incident creation.",
+    )
     return parser
 
 
@@ -109,6 +115,7 @@ def main() -> int:
             args.inject_cycles if args.inject_cycles is not None else "until stopped",
         )
 
+    detector = AnomalyDetector()
     on_batch = None
     if not args.dry_run:
         if not config.is_supabase_configured:
@@ -118,9 +125,30 @@ def main() -> int:
             )
             return 1
         service = SupabaseService(config)
-        on_batch = service.save_batch
+        if args.no_detect:
+            on_batch = service.save_batch
+        else:
+            creator = IncidentCreator(store=service, detector=detector)
+
+            def _save_and_detect(readings) -> None:
+                service.save_batch(readings)
+                creator.process_batch(readings)
+
+            on_batch = _save_and_detect
     else:
         logging.info("Dry-run mode enabled: telemetry will NOT be sent to Supabase.")
+        if not args.no_detect:
+            def _dry_detect(readings) -> None:
+                for anomaly in detector.detect_batch(readings):
+                    logging.info(
+                        "  -> DETECTED [%s/%s] %s: %s",
+                        anomaly.category,
+                        anomaly.severity,
+                        anomaly.station_id,
+                        anomaly.title,
+                    )
+
+            on_batch = _dry_detect
 
     simulator = TelemetrySimulator(
         interval_seconds=interval,

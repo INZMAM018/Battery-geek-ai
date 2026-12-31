@@ -169,6 +169,37 @@ class SupabaseService:
         )
         return list(response.json())
 
+    def get_open_incidents(self) -> list[dict[str, Any]]:
+        """Fetch unresolved incidents for duplicate-incident prevention."""
+        url = f"{self._base_url}/rest/v1/incidents"
+        response = self._session.get(
+            url,
+            params={
+                "status": "neq.resolved",
+                "select": "id,station_id,category,status",
+            },
+            headers=self._headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(response, "get open incidents")
+        return list(response.json())
+
+    def create_incident(self, incident_row: dict[str, Any]) -> dict[str, Any]:
+        """Insert a newly detected incident row into public.incidents."""
+        url = f"{self._base_url}/rest/v1/incidents"
+        headers = {**self._headers, "Prefer": "return=representation"}
+        response = self._session.post(
+            url,
+            json=incident_row,
+            headers=headers,
+            timeout=self._timeout,
+        )
+        self._raise_for_supabase_error(
+            response, f"create incident {incident_row.get('id', '')}"
+        )
+        rows = response.json()
+        return rows[0] if rows else incident_row
+
     def update_incident_diagnosis(
         self,
         incident_id: str,
