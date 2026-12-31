@@ -1,0 +1,71 @@
+# Battery-geek AI — Backend (Simulated IoT Telemetry Engine)
+
+Standalone Python simulator that generates timestamped telemetry every 5 seconds for 5 battery swapping stations (`STN-001` through `STN-005`) and stores readings in Supabase using the existing schema (`public.stations` and `public.telemetry`).
+
+All generated records are explicitly tagged with `data_source = "simulated"`.
+
+> **Note:** `power_status` and `charging_status` are included on the Python `TelemetryReading` model and console logs. Because this module only modifies `backend/` and keeps `supabase/schema.sql` unchanged, Supabase stores the existing schema columns (`status`, `power_kw`, `voltage_v`, `current_a`, `temperature_c`, `soc_pct`, `data_source`, `recorded_at`).
+
+---
+
+## Setup
+
+From the `backend/` folder:
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+```
+
+Edit `backend/.env` and add your Supabase credentials:
+- `SUPABASE_URL` — `https://<your-project-id>.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY` — your **Secret / `service_role`** key from **Supabase Dashboard → Project Settings → API Keys** *(never commit `backend/.env` and never put this key in `frontend/`)*
+
+---
+
+## Run the Simulator
+
+### 1. Dry run (no database writes)
+```powershell
+python -m app.simulator.run --dry-run --cycles 2
+```
+
+### 2. Stream to Supabase every 5 seconds (Ctrl+C to stop cleanly)
+```powershell
+python -m app.simulator.run
+```
+
+### 3. Inject faults (configurable)
+Supported fault scenarios:
+- `power_interruption`
+- `charger_malfunction`
+- `abnormal_temperature`
+- `charging_failure`
+
+Example — inject overheating on `STN-002` for 3 cycles:
+```powershell
+python -m app.simulator.run --inject STN-002:abnormal_temperature --inject-cycles 3
+```
+
+You can also inject multiple faults at once:
+```powershell
+python -m app.simulator.run --inject STN-002:power_interruption --inject STN-004:charging_failure
+```
+
+Or enable random faults (e.g., 15% chance per reading):
+```powershell
+python -m app.simulator.run --fault-probability 0.15
+```
+
+---
+
+## Run the Tests
+
+No Supabase credentials are required for unit tests:
+
+```powershell
+python -m unittest discover -s tests -v
+```
