@@ -17,6 +17,14 @@ export type IncidentSeverity = 'critical' | 'high' | 'medium' | 'low';
 
 export type IncidentStatus = 'open' | 'investigating' | 'recovering' | 'resolved';
 
+export type WorkflowState =
+  | 'DETECTED'
+  | 'INVESTIGATING'
+  | 'ESCALATED'
+  | 'REPAIR_IN_PROGRESS'
+  | 'VERIFYING'
+  | 'RESOLVED';
+
 export type TechnicianAvailability = 'available' | 'busy' | 'off_shift';
 
 export type SupabaseConnectionState =
@@ -68,12 +76,19 @@ export interface FaultEvidence {
 }
 
 export interface AIAnalysisPreview {
-  isDemoPlaceholder: true;
+  isDemoPlaceholder: boolean;
+  analysisSource?: 'gemini' | 'deterministic_fallback' | 'pending';
   summary: string;
   likelyRootCause: string;
+  probableCauses?: string[];
+  confidence?: number;
   confidenceLabel: string;
+  recommendedSafeAction?: string;
   recoverySteps: string[];
+  escalateToTechnician?: boolean;
+  escalationReason?: string;
   safetyNote: string;
+  analyzedAt?: string;
 }
 
 export interface Incident {
@@ -84,6 +99,7 @@ export interface Incident {
   category: 'Thermal' | 'Voltage' | 'Current' | 'Connectivity' | 'BMS';
   severity: IncidentSeverity;
   status: IncidentStatus;
+  workflowState?: WorkflowState;
   dataSource: DataSource;
   detectedAt: string;
   updatedAt: string;
@@ -91,6 +107,10 @@ export interface Incident {
   summary: string;
   evidence: FaultEvidence[];
   aiPreview: AIAnalysisPreview;
+  verificationEvidence?: string;
+  lastTransitionActor?: string;
+  lastTransitionAt?: string;
+  lastTransitionNotes?: string;
 }
 
 export interface Technician {

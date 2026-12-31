@@ -11,6 +11,7 @@ import type {
   Technician,
   TechnicianAvailability,
   TelemetryPoint,
+  WorkflowState,
 } from '../types';
 import { supabase } from './supabase';
 
@@ -61,6 +62,20 @@ export interface TechnicianRow {
   shift_window: string;
 }
 
+interface IncidentRecommendationRow extends Partial<AIAnalysisPreview> {
+  analysis_source?: 'gemini' | 'deterministic_fallback';
+  probable_causes?: string[];
+  recommended_safe_action?: string;
+  escalate_to_technician?: boolean;
+  escalation_reason?: string;
+  workflow_state?: WorkflowState;
+  verification_evidence?: string;
+  last_transition_actor?: string;
+  last_transition_at?: string;
+  last_transition_notes?: string;
+  analyzed_at?: string;
+}
+
 export interface IncidentRow {
   id: string;
   station_id: string;
@@ -72,7 +87,7 @@ export interface IncidentRow {
   assigned_technician_id: string | null;
   summary: string;
   evidence: FaultEvidence[] | null;
-  ai_recommendation: Partial<AIAnalysisPreview> | null;
+  ai_recommendation: IncidentRecommendationRow | null;
   detected_at: string;
   updated_at: string;
 }
@@ -145,11 +160,31 @@ function mapTechnician(row: TechnicianRow, activeCount: number): Technician {
   };
 }
 
+function inferWorkflowState(row: IncidentRow): WorkflowState {
+  const fromRec = row.ai_recommendation?.workflow_state;
+  const validStates: WorkflowState[] = [
+    'DETECTED',
+    'INVESTIGATING',
+    'ESCALATED',
+    'REPAIR_IN_PROGRESS',
+    'VERIFYING',
+    'RESOLVED',
+  ];
+  if (fromRec && validStates.includes(fromRec)) {
+    return fromRec;
+  }
+  if (row.status === 'investigating') return 'INVESTIGATING';
+  if (row.status === 'recovering') return 'REPAIR_IN_PROGRESS';
+  if (row.status === 'resolved') return 'RESOLVED';
+  return 'DETECTED';
+}
+
 function mapIncident(
   row: IncidentRow,
   stationNames: Map<string, string>,
 ): Incident {
   const ai = row.ai_recommendation;
+  const hasAnalysis = Boolean(ai?.analysis_source || ai?.summary);
   return {
     id: row.id,
     stationId: row.station_id,
@@ -158,23 +193,43 @@ function mapIncident(
     category: row.category,
     severity: row.severity,
     status: row.status,
+    workflowState: inferWorkflowState(row),
     dataSource: row.data_source,
     detectedAt: formatShortTime(row.detected_at),
     updatedAt: formatShortTime(row.updated_at),
     assignedTechnicianId: row.assigned_technician_id,
     summary: row.summary,
     evidence: Array.isArray(row.evidence) ? row.evidence : [],
+    verificationEvidence: ai?.verification_evidence,
+    lastTransitionActor: ai?.last_transition_actor,
+    lastTransitionAt: ai?.last_transition_at
+      ? formatShortTime(ai.last_transition_at)
+      : undefined,
+    lastTransitionNotes: ai?.last_transition_notes,
     aiPreview: {
-      isDemoPlaceholder: true,
+      isDemoPlaceholder: Boolean(ai?.isDemoPlaceholder ?? false),
+      analysisSource: ai?.analysis_source ?? (hasAnalysis ? undefined : 'pending'),
       summary:
         ai?.summary ??
-        'No diagnostic analysis saved yet. Run the backend agent to analyze this incident.',
+        'No diagnostic analysis saved yet. Click "Run AI Diagnosis" to analyze this incident.',
       likelyRootCause: ai?.likelyRootCause ?? 'Pending diagnosis.',
+      probableCauses: Array.isArray(ai?.probable_causes)
+        ? ai.probable_causes
+        : undefined,
+      confidence:
+        typeof ai?.confidence === 'number' ? ai.confidence : undefined,
       confidenceLabel: ai?.confidenceLabel ?? 'Pending',
+      recommendedSafeAction: ai?.recommended_safe_action,
       recoverySteps: Array.isArray(ai?.recoverySteps) ? ai.recoverySteps : [],
+      escalateToTechnician:
+        typeof ai?.escalate_to_technician === 'boolean'
+          ? ai.escalate_to_technician
+          : undefined,
+      escalationReason: ai?.escalation_reason,
       safetyNote:
         ai?.safetyNote ??
-        'Operator confirmation is required before performing recovery actions.',
+        'Do not open electrical enclosures. Verified recovery evidence is required before closing.',
+      analyzedAt: ai?.analyzed_at ? formatShortTime(ai.analyzed_at) : undefined,
     },
   };
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { DataStateCard } from './components/ui/DataStateCard';
+import { analyzeIncident, transitionIncidentWorkflow } from './lib/api';
 import {
   DEMO_INCIDENTS,
   DEMO_STATIONS,
@@ -22,7 +23,26 @@ import type {
   SupabaseStatus,
   Technician,
   TelemetryPoint,
+  WorkflowState,
 } from './types';
+
+const DEMO_ALLOWED_TRANSITIONS: Record<WorkflowState, WorkflowState[]> = {
+  DETECTED: ['INVESTIGATING'],
+  INVESTIGATING: ['ESCALATED'],
+  ESCALATED: ['REPAIR_IN_PROGRESS'],
+  REPAIR_IN_PROGRESS: ['VERIFYING'],
+  VERIFYING: ['RESOLVED', 'REPAIR_IN_PROGRESS', 'ESCALATED'],
+  RESOLVED: [],
+};
+
+const WORKFLOW_TO_DB_STATUS: Record<WorkflowState, IncidentStatus> = {
+  DETECTED: 'open',
+  INVESTIGATING: 'investigating',
+  ESCALATED: 'investigating',
+  REPAIR_IN_PROGRESS: 'recovering',
+  VERIFYING: 'recovering',
+  RESOLVED: 'resolved',
+};
 
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>('overview');
@@ -144,17 +164,75 @@ export default function App() {
     setActivePage('incidents');
   };
 
-  // Updates local React state immediately; persisting incident mutations
-  // goes through the FastAPI backend (PATCH /api/incidents/:id).
-  const handleUpdateIncidentStatus = (
+  const handleAnalyzeIncident = async (incidentId: string) => {
+    if (!isSupabaseConfigured) {
+      throw new Error('Connect Supabase and the FastAPI backend to run live AI diagnosis.');
+    }
+    await analyzeIncident(incidentId);
+    await loadSupabaseData();
+  };
+
+  const handleTransitionWorkflow = async (
     incidentId: string,
-    status: IncidentStatus,
+    targetState: WorkflowState,
+    options: {
+      actor: string;
+      verificationEvidence?: string;
+      notes?: string;
+    },
   ) => {
-    const label = isSupabaseConfigured ? 'Local only · Just now' : 'Demo · Just now';
+    if (isSupabaseConfigured) {
+      await transitionIncidentWorkflow(incidentId, {
+        target_state: targetState,
+        actor: options.actor,
+        verification_evidence: options.verificationEvidence,
+        notes: options.notes,
+      });
+      await loadSupabaseData();
+      return;
+    }
+
+    // Demo-only fallback enforces the exact same controlled workflow rules.
+    const current = incidents.find((i) => i.id === incidentId);
+    if (!current) {
+      throw new Error(`Incident '${incidentId}' was not found.`);
+    }
+    const currentState: WorkflowState =
+      current.workflowState ??
+      (current.status === 'investigating'
+        ? 'INVESTIGATING'
+        : current.status === 'recovering'
+          ? 'REPAIR_IN_PROGRESS'
+          : current.status === 'resolved'
+            ? 'RESOLVED'
+            : 'DETECTED');
+
+    const allowed = DEMO_ALLOWED_TRANSITIONS[currentState] ?? [];
+    if (!allowed.includes(targetState)) {
+      throw new Error(
+        `Invalid transition ${currentState} -> ${targetState}. Follow the controlled recovery workflow.`,
+      );
+    }
+    if (targetState === 'RESOLVED' && !options.verificationEvidence?.trim()) {
+      throw new Error('Verification evidence is required before closing an incident.');
+    }
+
     setIncidents((prev) =>
       prev.map((incident) =>
         incident.id === incidentId
-          ? { ...incident, status, updatedAt: label }
+          ? {
+              ...incident,
+              status: WORKFLOW_TO_DB_STATUS[targetState],
+              workflowState: targetState,
+              verificationEvidence:
+                targetState === 'RESOLVED'
+                  ? options.verificationEvidence?.trim()
+                  : incident.verificationEvidence,
+              lastTransitionActor: options.actor,
+              lastTransitionAt: 'Demo · Just now',
+              lastTransitionNotes: options.notes,
+              updatedAt: 'Demo · Just now',
+            }
           : incident,
       ),
     );
@@ -243,7 +321,8 @@ export default function App() {
           selectedIncidentId={selectedIncidentId}
           isSupabaseMode={isSupabaseConfigured}
           onSelectIncident={setSelectedIncidentId}
-          onUpdateStatus={handleUpdateIncidentStatus}
+          onAnalyzeIncident={handleAnalyzeIncident}
+          onTransitionWorkflow={handleTransitionWorkflow}
           onAssignTechnician={handleAssignTechnician}
         />
       ) : null}
