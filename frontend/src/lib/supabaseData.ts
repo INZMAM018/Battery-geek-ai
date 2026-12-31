@@ -234,7 +234,19 @@ function mapIncident(
   };
 }
 
+function formatChartTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 function aggregateFleetTelemetry(rows: TelemetryRow[]): TelemetryPoint[] {
+  // Group by second-level timestamp (not HH:MM) so multiple 5-second simulator
+  // batches in the same minute do not sum together and inflate fleet power.
   const buckets = new Map<
     string,
     {
@@ -249,8 +261,9 @@ function aggregateFleetTelemetry(rows: TelemetryRow[]): TelemetryPoint[] {
   >();
 
   for (const row of rows.slice().reverse()) {
-    const label = formatShortTime(row.recorded_at);
-    const existing = buckets.get(label) ?? {
+    const key = row.recorded_at.slice(0, 19);
+    const label = formatChartTime(row.recorded_at);
+    const existing = buckets.get(key) ?? {
       time: label,
       powerKw: 0,
       voltageSum: 0,
@@ -265,7 +278,7 @@ function aggregateFleetTelemetry(rows: TelemetryRow[]): TelemetryPoint[] {
     existing.tempSum += Number(row.temperature_c);
     existing.socSum += Number(row.soc_pct);
     existing.count += 1;
-    buckets.set(label, existing);
+    buckets.set(key, existing);
   }
 
   return Array.from(buckets.values())

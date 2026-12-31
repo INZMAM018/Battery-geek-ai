@@ -325,7 +325,18 @@ export function TechniciansPage({
                 </div>
               </div>
             </Card>
-          ) : null}
+          ) : (
+            <Card className="p-8 text-center">
+              <p className="text-sm font-medium text-slate-200">
+                No technician selected
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                {technicians.length === 0 && isSupabaseMode
+                  ? 'No technician records found in Supabase yet.'
+                  : 'Adjust your search or availability filter to view technician details.'}
+              </p>
+            </Card>
+          )}
         </div>
       </div>
     </div>
