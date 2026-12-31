@@ -3,12 +3,13 @@ import {
   AlertTriangle,
   BarChart3,
   BatteryCharging,
+  Database,
   FlaskConical,
   LayoutDashboard,
   Users,
   X,
 } from 'lucide-react';
-import type { PageId } from '../../types';
+import type { PageId, SupabaseStatus } from '../../types';
 
 interface SidebarProps {
   activePage: PageId;
@@ -16,6 +17,7 @@ interface SidebarProps {
   openIncidentCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  supabaseStatus: SupabaseStatus;
 }
 
 const NAV_ITEMS: Array<{
@@ -36,6 +38,7 @@ export function Sidebar({
   openIncidentCount,
   mobileOpen,
   onCloseMobile,
+  supabaseStatus,
 }: SidebarProps) {
   const handleSelect = (page: PageId) => {
     onNavigate(page);
@@ -122,15 +125,53 @@ export function Sidebar({
 
         {/* Connection status footer */}
         <div className="border-t border-navy-700 p-4">
-          <div className="rounded-lg border border-amber-500/20 bg-navy-850 p-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-amber-300">
-              <FlaskConical className="h-3.5 w-3.5" />
-              <span>Demo Mode Active</span>
+          {supabaseStatus.state === 'connected_live' ? (
+            <div className="rounded-lg border border-emerald-500/25 bg-navy-850 p-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
+                <Database className="h-3.5 w-3.5" />
+                <span>Supabase Connected</span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                {supabaseStatus.message ?? 'Receiving live records via Supabase Realtime.'}
+              </p>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Using placeholder data only. Backend &amp; Supabase Realtime are not connected.
-            </p>
-          </div>
+          ) : supabaseStatus.state === 'connected_empty' ? (
+            <div className="rounded-lg border border-sky-500/25 bg-navy-850 p-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-sky-300">
+                <Database className="h-3.5 w-3.5" />
+                <span>Supabase Connected</span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                {supabaseStatus.message ?? 'Tables are empty — showing demo preview.'}
+              </p>
+            </div>
+          ) : supabaseStatus.state === 'error' ? (
+            <div className="rounded-lg border border-rose-500/25 bg-navy-850 p-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-rose-300">
+                <Database className="h-3.5 w-3.5" />
+                <span>Supabase Error</span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                {supabaseStatus.message ?? 'Could not read tables.'} Showing demo preview.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-amber-500/20 bg-navy-850 p-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-amber-300">
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>
+                  {supabaseStatus.state === 'checking'
+                    ? 'Connecting to Supabase...'
+                    : 'Demo Mode Active'}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                {supabaseStatus.state === 'checking'
+                  ? 'Checking connection and table access.'
+                  : 'Using placeholder data only. Backend & Supabase Realtime are not connected.'}
+              </p>
+            </div>
+          )}
           <p className="mt-3 text-[11px] text-slate-500">
             MVP UI · v0.1.0
           </p>

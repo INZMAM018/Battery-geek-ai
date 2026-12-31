@@ -1,20 +1,36 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import {
   DEMO_INCIDENTS,
   DEMO_STATIONS,
   DEMO_TECHNICIANS,
 } from './lib/demoData';
+import { supabase } from './lib/supabase';
+import { fetchDashboardFromSupabase } from './lib/supabaseData';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { IncidentsPage } from './pages/IncidentsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { StationsPage } from './pages/StationsPage';
 import { TechniciansPage } from './pages/TechniciansPage';
-import type { Incident, IncidentStatus, PageId } from './types';
+import type {
+  Incident,
+  IncidentStatus,
+  PageId,
+  Station,
+  SupabaseStatus,
+  Technician,
+} from './types';
 
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>('overview');
   const [searchQuery, setSearchQuery] = useState('');
+  const [stations, setStations] = useState<Station[]>(DEMO_STATIONS);
+  const [technicians, setTechnicians] = useState<Technician[]>(DEMO_TECHNICIANS);
+  const [incidents, setIncidents] = useState<Incident[]>(DEMO_INCIDENTS);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseStatus>({
+    state: supabase ? 'checking' : 'not_configured',
+  });
+
   const [selectedStationId, setSelectedStationId] = useState<string | null>(
     DEMO_STATIONS[0]?.id ?? null,
   );
@@ -22,9 +38,55 @@ export default function App() {
     DEMO_INCIDENTS[0]?.id ?? null,
   );
 
-  // Local-only React state so incident actions work smoothly in the demo UI.
-  // No backend or Supabase calls are made yet.
-  const [incidents, setIncidents] = useState<Incident[]>(DEMO_INCIDENTS);
+  const loadSupabaseData = useCallback(async () => {
+    const result = await fetchDashboardFromSupabase();
+    setSupabaseStatus(result.status);
+
+    if (result.status.state === 'connected_live') {
+      setStations(result.stations);
+      setTechnicians(result.technicians);
+      setIncidents(result.incidents);
+      setSelectedStationId((prev) =>
+        result.stations.some((s) => s.id === prev)
+          ? prev
+          : result.stations[0]?.id ?? null,
+      );
+      setSelectedIncidentId((prev) =>
+        result.incidents.some((i) => i.id === prev)
+          ? prev
+          : result.incidents[0]?.id ?? null,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSupabaseData();
+
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel('battery-geek-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'stations' },
+        () => void loadSupabaseData(),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'telemetry' },
+        () => void loadSupabaseData(),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'incidents' },
+        () => void loadSupabaseData(),
+      )
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  }, [loadSupabaseData]);
 
   const activeIncidents = useMemo(
     () => incidents.filter((incident) => incident.status !== 'resolved'),
@@ -41,14 +103,20 @@ export default function App() {
     setActivePage('incidents');
   };
 
+  // Updates local React state immediately; persisting changes to Supabase
+  // happens via FastAPI backend (PATCH /api/incidents/:id) once wired up.
   const handleUpdateIncidentStatus = (
     incidentId: string,
     status: IncidentStatus,
   ) => {
+    const label =
+      supabaseStatus.state === 'connected_live'
+        ? 'Local only · Just now'
+        : 'Demo · Just now';
     setIncidents((prev) =>
       prev.map((incident) =>
         incident.id === incidentId
-          ? { ...incident, status, updatedAt: 'Demo · Just now' }
+          ? { ...incident, status, updatedAt: label }
           : incident,
       ),
     );
@@ -58,13 +126,17 @@ export default function App() {
     incidentId: string,
     technicianId: string | null,
   ) => {
+    const label =
+      supabaseStatus.state === 'connected_live'
+        ? 'Local only · Just now'
+        : 'Demo · Just now';
     setIncidents((prev) =>
       prev.map((incident) =>
         incident.id === incidentId
           ? {
               ...incident,
               assignedTechnicianId: technicianId,
-              updatedAt: 'Demo · Just now',
+              updatedAt: label,
             }
           : incident,
       ),
@@ -79,10 +151,11 @@ export default function App() {
       onSearchChange={setSearchQuery}
       activeIncidents={activeIncidents}
       onSelectIncident={handleOpenIncident}
+      supabaseStatus={supabaseStatus}
     >
       {activePage === 'overview' ? (
         <OverviewPage
-          stations={DEMO_STATIONS}
+          stations={stations}
           incidents={incidents}
           onNavigate={setActivePage}
           onSelectStation={handleOpenStation}
@@ -92,7 +165,7 @@ export default function App() {
 
       {activePage === 'stations' ? (
         <StationsPage
-          stations={DEMO_STATIONS}
+          stations={stations}
           searchQuery={searchQuery}
           selectedStationId={selectedStationId}
           onSelectStation={setSelectedStationId}
@@ -102,7 +175,7 @@ export default function App() {
       {activePage === 'incidents' ? (
         <IncidentsPage
           incidents={incidents}
-          technicians={DEMO_TECHNICIANS}
+          technicians={technicians}
           searchQuery={searchQuery}
           selectedIncidentId={selectedIncidentId}
           onSelectIncident={setSelectedIncidentId}
@@ -113,7 +186,7 @@ export default function App() {
 
       {activePage === 'technicians' ? (
         <TechniciansPage
-          technicians={DEMO_TECHNICIANS}
+          technicians={technicians}
           incidents={incidents}
           searchQuery={searchQuery}
           onSelectIncident={handleOpenIncident}

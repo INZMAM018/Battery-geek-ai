@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, FlaskConical, Menu, Search } from 'lucide-react';
-import type { Incident, PageId } from '../../types';
+import { Bell, Database, FlaskConical, Menu, Search } from 'lucide-react';
+import type { Incident, PageId, SupabaseStatus } from '../../types';
 import { SeverityBadge } from '../ui/StatusBadges';
 
 interface TopBarProps {
@@ -10,6 +10,7 @@ interface TopBarProps {
   onOpenMobileMenu: () => void;
   activeIncidents: Incident[];
   onSelectIncident: (incidentId: string) => void;
+  supabaseStatus: SupabaseStatus;
 }
 
 const PAGE_META: Record<PageId, { title: string; section: string }> = {
@@ -27,6 +28,7 @@ export function TopBar({
   onOpenMobileMenu,
   activeIncidents,
   onSelectIncident,
+  supabaseStatus,
 }: TopBarProps) {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertsRef = useRef<HTMLDivElement>(null);
@@ -99,10 +101,31 @@ export function TopBar({
         </label>
 
         {/* Always-visible data provenance pill */}
-        <div className="hidden items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 sm:flex">
-          <FlaskConical className="h-3.5 w-3.5" />
-          <span>Demo Data · Not Live</span>
-        </div>
+        {supabaseStatus.state === 'connected_live' ? (
+          <div className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:flex">
+            <Database className="h-3.5 w-3.5" />
+            <span>Supabase Live</span>
+          </div>
+        ) : supabaseStatus.state === 'connected_empty' ? (
+          <div className="hidden items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300 sm:flex">
+            <Database className="h-3.5 w-3.5" />
+            <span>Supabase Ready · Demo Preview</span>
+          </div>
+        ) : supabaseStatus.state === 'error' ? (
+          <div className="hidden items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-medium text-rose-300 sm:flex">
+            <Database className="h-3.5 w-3.5" />
+            <span>Supabase Error · Demo Preview</span>
+          </div>
+        ) : (
+          <div className="hidden items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 sm:flex">
+            <FlaskConical className="h-3.5 w-3.5" />
+            <span>
+              {supabaseStatus.state === 'checking'
+                ? 'Checking Supabase...'
+                : 'Demo Data · Not Live'}
+            </span>
+          </div>
+        )}
 
         {/* Alerts popover */}
         <div ref={alertsRef} className="relative">

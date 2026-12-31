@@ -103,10 +103,18 @@ CREATE INDEX IF NOT EXISTS idx_incidents_station_status
   ON public.incidents (station_id, status);
 
 -- ============================================================
--- 5. Security (Row Level Security)
+-- 5. Security (Grants + Row Level Security)
 -- ============================================================
 -- Frontend (anon key) can READ data for the monitoring dashboard.
 -- Writes should go through the FastAPI backend (service_role key).
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON
+  public.stations,
+  public.telemetry,
+  public.technicians,
+  public.incidents
+TO anon, authenticated;
+
 ALTER TABLE public.stations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.telemetry ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.technicians ENABLE ROW LEVEL SECURITY;

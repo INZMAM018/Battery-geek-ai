@@ -19,6 +19,18 @@ export type IncidentStatus = 'open' | 'investigating' | 'recovering' | 'resolved
 
 export type TechnicianAvailability = 'available' | 'busy' | 'off_shift';
 
+export type SupabaseConnectionState =
+  | 'checking'
+  | 'connected_live'
+  | 'connected_empty'
+  | 'error'
+  | 'not_configured';
+
+export interface SupabaseStatus {
+  state: SupabaseConnectionState;
+  message?: string | null;
+}
+
 export interface TelemetryPoint {
   time: string;
   powerKw: number;

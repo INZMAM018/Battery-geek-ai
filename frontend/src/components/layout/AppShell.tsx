@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { Incident, PageId } from '../../types';
+import type { Incident, PageId, SupabaseStatus } from '../../types';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -10,6 +10,7 @@ interface AppShellProps {
   onSearchChange: (value: string) => void;
   activeIncidents: Incident[];
   onSelectIncident: (incidentId: string) => void;
+  supabaseStatus: SupabaseStatus;
   children: ReactNode;
 }
 
@@ -20,6 +21,7 @@ export function AppShell({
   onSearchChange,
   activeIncidents,
   onSelectIncident,
+  supabaseStatus,
   children,
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -32,6 +34,7 @@ export function AppShell({
         openIncidentCount={activeIncidents.length}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        supabaseStatus={supabaseStatus}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -42,6 +45,7 @@ export function AppShell({
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           activeIncidents={activeIncidents}
           onSelectIncident={onSelectIncident}
+          supabaseStatus={supabaseStatus}
         />
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 p-4 sm:p-6">
