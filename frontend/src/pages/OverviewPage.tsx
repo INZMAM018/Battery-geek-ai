@@ -7,7 +7,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { FLEET_TELEMETRY_24H } from '../lib/demoData';
+import { ANALYTICS_BY_RANGE, FLEET_TELEMETRY_24H } from '../lib/demoData';
 import { formatMinutes } from '../lib/formatters';
 import type { Incident, PageId, Station } from '../types';
 import { TelemetryLineChart } from '../components/charts/TelemetryLineChart';
@@ -83,7 +83,7 @@ export function OverviewPage({
         />
         <StatCard
           label="Avg. Recovery Time"
-          value={formatMinutes(39)}
+          value={formatMinutes(ANALYTICS_BY_RANGE['7D'].mttrMinutes)}
           hint="7-day placeholder MTTR metric (Demo)"
           icon={Clock}
           accent="sky"

@@ -43,7 +43,9 @@ export function StationsPage({
   const filteredStations = useFilteredStations(stations, searchQuery, statusFilter);
 
   const activeStation =
-    stations.find((s) => s.id === selectedStationId) ?? filteredStations[0] ?? null;
+    filteredStations.find((s) => s.id === selectedStationId) ??
+    filteredStations[0] ??
+    null;
 
   useEffect(() => {
     if (!selectedStationId && filteredStations[0]) {
@@ -290,7 +292,16 @@ export function StationsPage({
                 </div>
               </div>
             </Card>
-          ) : null}
+          ) : (
+            <Card className="p-8 text-center">
+              <p className="text-sm font-medium text-slate-200">
+                No station selected
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Adjust your search or status filter to inspect station telemetry.
+              </p>
+            </Card>
+          )}
         </div>
       </div>
     </div>

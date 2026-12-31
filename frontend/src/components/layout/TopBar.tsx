@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bell, FlaskConical, Menu, Search } from 'lucide-react';
 import type { Incident, PageId } from '../../types';
 import { SeverityBadge } from '../ui/StatusBadges';
@@ -29,7 +29,35 @@ export function TopBar({
   onSelectIncident,
 }: TopBarProps) {
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const alertsRef = useRef<HTMLDivElement>(null);
   const meta = PAGE_META[activePage];
+  const searchDisabled = activePage === 'analytics';
+
+  useEffect(() => {
+    if (!alertsOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        alertsRef.current &&
+        !alertsRef.current.contains(event.target as Node)
+      ) {
+        setAlertsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAlertsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [alertsOpen]);
 
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-navy-700 bg-navy-900/95 px-4 backdrop-blur sm:px-6">
@@ -58,10 +86,15 @@ export function TopBar({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="search"
-            value={searchQuery}
+            value={searchDisabled ? '' : searchQuery}
+            disabled={searchDisabled}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Search stations, incidents, techs..."
-            className="w-60 rounded-lg border border-navy-600 bg-navy-950/70 py-1.5 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none xl:w-72"
+            placeholder={
+              searchDisabled
+                ? 'Search unavailable on Analytics'
+                : 'Search stations, incidents, techs...'
+            }
+            className="w-60 rounded-lg border border-navy-600 bg-navy-950/70 py-1.5 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 xl:w-72"
           />
         </label>
 
@@ -72,7 +105,7 @@ export function TopBar({
         </div>
 
         {/* Alerts popover */}
-        <div className="relative">
+        <div ref={alertsRef} className="relative">
           <button
             type="button"
             onClick={() => setAlertsOpen((prev) => !prev)}

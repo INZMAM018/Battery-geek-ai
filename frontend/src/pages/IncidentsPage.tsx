@@ -68,7 +68,7 @@ export function IncidentsPage({
   );
 
   const selectedIncident =
-    incidents.find((i) => i.id === selectedIncidentId) ?? filtered[0] ?? null;
+    filtered.find((i) => i.id === selectedIncidentId) ?? filtered[0] ?? null;
 
   useEffect(() => {
     if (!selectedIncidentId && filtered[0]) {
@@ -390,7 +390,16 @@ export function IncidentsPage({
                 </div>
               </div>
             </Card>
-          ) : null}
+          ) : (
+            <Card className="p-8 text-center">
+              <p className="text-sm font-medium text-slate-200">
+                No incident selected
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Adjust your search or filters to review incident details.
+              </p>
+            </Card>
+          )}
         </div>
       </div>
     </div>
