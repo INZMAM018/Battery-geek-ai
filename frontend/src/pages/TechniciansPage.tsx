@@ -31,6 +31,7 @@ interface TechniciansPageProps {
   technicians: Technician[];
   incidents: Incident[];
   searchQuery: string;
+  isSupabaseMode?: boolean;
   onSelectIncident: (incidentId: string) => void;
 }
 
@@ -48,6 +49,7 @@ export function TechniciansPage({
   technicians,
   incidents,
   searchQuery,
+  isSupabaseMode = false,
   onSelectIncident,
 }: TechniciansPageProps) {
   const [availabilityFilter, setAvailabilityFilter] = useState<
@@ -106,7 +108,9 @@ export function TechniciansPage({
         }
       />
 
-      <DemoDataBanner note="Technician profiles, shift schedules, and contact details (@example.com / 555 numbers) are placeholder demo records." />
+      {!isSupabaseMode ? (
+        <DemoDataBanner note="Technician profiles, shift schedules, and contact details (@example.com / 555 numbers) are placeholder demo records." />
+      ) : null}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -145,7 +149,13 @@ export function TechniciansPage({
           <CardHeader
             title={`Field Team (${filtered.length})`}
             subtitle="Click a technician to inspect assigned incidents and certifications"
-            action={<Badge tone="amber">Demo Data</Badge>}
+            action={
+              isSupabaseMode ? (
+                <Badge tone="emerald">Supabase</Badge>
+              ) : (
+                <Badge tone="amber">Demo Data</Badge>
+              )
+            }
           />
           <div className="divide-y divide-navy-700/80">
             {filtered.length === 0 ? (

@@ -22,6 +22,7 @@ interface StationsPageProps {
   stations: Station[];
   searchQuery: string;
   selectedStationId: string | null;
+  isSupabaseMode?: boolean;
   onSelectStation: (stationId: string) => void;
 }
 
@@ -37,6 +38,7 @@ export function StationsPage({
   stations,
   searchQuery,
   selectedStationId,
+  isSupabaseMode = false,
   onSelectStation,
 }: StationsPageProps) {
   const [statusFilter, setStatusFilter] = useState<StationStatus | 'all'>('all');
@@ -81,7 +83,9 @@ export function StationsPage({
         }
       />
 
-      <DemoDataBanner note="Station readings below are placeholder demo data. Simulated telemetry from backend/app/simulator/ and real hardware feeds will be tagged separately." />
+      {!isSupabaseMode ? (
+        <DemoDataBanner note="Station readings below are placeholder demo data. Simulated telemetry from backend/app/simulator/ and real hardware feeds will be tagged separately." />
+      ) : null}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Station Cards Grid */}

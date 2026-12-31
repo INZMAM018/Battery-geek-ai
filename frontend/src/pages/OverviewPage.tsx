@@ -7,9 +7,9 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { ANALYTICS_BY_RANGE, FLEET_TELEMETRY_24H } from '../lib/demoData';
+import { ANALYTICS_BY_RANGE } from '../lib/demoData';
 import { formatMinutes } from '../lib/formatters';
-import type { Incident, PageId, Station } from '../types';
+import type { DataSource, Incident, PageId, Station, TelemetryPoint } from '../types';
 import { TelemetryLineChart } from '../components/charts/TelemetryLineChart';
 import { Card, CardHeader } from '../components/ui/Card';
 import { DemoDataBanner } from '../components/ui/DemoDataBanner';
@@ -24,7 +24,9 @@ import {
 
 interface OverviewPageProps {
   stations: Station[];
+  latestTelemetry: TelemetryPoint[];
   incidents: Incident[];
+  isSupabaseMode?: boolean;
   onNavigate: (page: PageId) => void;
   onSelectStation: (stationId: string) => void;
   onSelectIncident: (incidentId: string) => void;
@@ -32,7 +34,9 @@ interface OverviewPageProps {
 
 export function OverviewPage({
   stations,
+  latestTelemetry,
   incidents,
+  isSupabaseMode = false,
   onNavigate,
   onSelectStation,
   onSelectIncident,
@@ -45,6 +49,11 @@ export function OverviewPage({
       ? stations.reduce((sum, s) => sum + s.uptimePct, 0) / stations.length
       : 0;
   const featuredIncident = openIncidents[0] ?? incidents[0];
+  const fleetDataSource: DataSource = !isSupabaseMode
+    ? 'demo'
+    : stations.some((s) => s.dataSource === 'real_hardware')
+      ? 'real_hardware'
+      : 'simulated';
 
   return (
     <div className="space-y-6">
@@ -63,35 +72,51 @@ export function OverviewPage({
         }
       />
 
-      <DemoDataBanner />
+      {!isSupabaseMode ? <DemoDataBanner /> : null}
 
       {/* KPI Row */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Stations Online"
           value={`${onlineCount} / ${stations.length}`}
-          hint={`${stations.length - onlineCount} need attention or maintenance (Demo)`}
+          hint={
+            stations.length === 0
+              ? 'No stations in database yet'
+              : `${stations.length - onlineCount} need attention or maintenance`
+          }
           icon={Zap}
           accent="emerald"
         />
         <StatCard
           label="Open Incidents"
           value={String(openIncidents.length)}
-          hint={`${criticalCount} critical awaiting recovery (Demo)`}
+          hint={`${criticalCount} critical awaiting recovery`}
           icon={AlertTriangle}
           accent={criticalCount > 0 ? 'rose' : 'amber'}
         />
         <StatCard
           label="Avg. Recovery Time"
-          value={formatMinutes(ANALYTICS_BY_RANGE['7D'].mttrMinutes)}
-          hint="7-day placeholder MTTR metric (Demo)"
+          value={
+            isSupabaseMode
+              ? '—'
+              : formatMinutes(ANALYTICS_BY_RANGE['7D'].mttrMinutes)
+          }
+          hint={
+            isSupabaseMode
+              ? 'Available once incidents are resolved'
+              : '7-day placeholder MTTR metric (Demo)'
+          }
           icon={Clock}
           accent="sky"
         />
         <StatCard
           label="Fleet Availability"
-          value={`${avgUptime.toFixed(1)}%`}
-          hint="Computed from demo station records"
+          value={stations.length > 0 ? `${avgUptime.toFixed(1)}%` : '—'}
+          hint={
+            isSupabaseMode
+              ? 'Computed from Supabase station records'
+              : 'Computed from demo station records'
+          }
           icon={Activity}
           accent="emerald"
         />
@@ -101,33 +126,43 @@ export function OverviewPage({
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <Card className="xl:col-span-8">
           <CardHeader
-            title="Fleet Power Output & Pack Temperature (24h)"
-            subtitle="Illustrative placeholder curve — will bind to Supabase Realtime telemetry"
-            action={<DataSourceBadge source="demo" />}
+            title="Fleet Power Output & Pack Temperature"
+            subtitle={
+              isSupabaseMode
+                ? 'Live Supabase telemetry stream (updates via Realtime)'
+                : 'Illustrative placeholder curve — Supabase is not configured'
+            }
+            action={<DataSourceBadge source={fleetDataSource} />}
           />
           <div className="p-5">
-            <TelemetryLineChart
-              data={FLEET_TELEMETRY_24H}
-              xKey="time"
-              dualAxis
-              height={290}
-              series={[
-                {
-                  dataKey: 'powerKw',
-                  label: 'Power',
-                  color: '#10b981',
-                  unit: ' kW',
-                  yAxisId: 'left',
-                },
-                {
-                  dataKey: 'temperatureC',
-                  label: 'Avg Temp',
-                  color: '#f59e0b',
-                  unit: ' °C',
-                  yAxisId: 'right',
-                },
-              ]}
-            />
+            {latestTelemetry.length === 0 ? (
+              <div className="flex h-[290px] items-center justify-center rounded-lg border border-dashed border-navy-600 bg-navy-900/40 px-4 text-center text-xs text-slate-400">
+                No telemetry readings yet. Start the backend simulator to stream readings into Supabase.
+              </div>
+            ) : (
+              <TelemetryLineChart
+                data={latestTelemetry}
+                xKey="time"
+                dualAxis
+                height={290}
+                series={[
+                  {
+                    dataKey: 'powerKw',
+                    label: 'Power',
+                    color: '#10b981',
+                    unit: ' kW',
+                    yAxisId: 'left',
+                  },
+                  {
+                    dataKey: 'temperatureC',
+                    label: 'Avg Temp',
+                    color: '#f59e0b',
+                    unit: ' °C',
+                    yAxisId: 'right',
+                  },
+                ]}
+              />
+            )}
           </div>
         </Card>
 
@@ -225,7 +260,17 @@ export function OverviewPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-700/80">
-                {stations.map((station) => (
+                {stations.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-5 py-8 text-center text-xs text-slate-400"
+                    >
+                      No stations found in Supabase yet. Run the simulator to populate live station records.
+                    </td>
+                  </tr>
+                ) : (
+                  stations.map((station) => (
                   <tr
                     key={station.id}
                     onClick={() => onSelectStation(station.id)}
@@ -271,7 +316,8 @@ export function OverviewPage({
                       <DataSourceBadge source={station.dataSource} />
                     </td>
                   </tr>
-                ))}
+                ))
+                )}
               </tbody>
             </table>
           </div>
@@ -280,7 +326,11 @@ export function OverviewPage({
         <Card className="xl:col-span-5">
           <CardHeader
             title="Recent Incidents"
-            subtitle="Active and recently resolved demo events"
+            subtitle={
+              isSupabaseMode
+                ? 'Active and recently resolved incidents from Supabase'
+                : 'Active and recently resolved demo events'
+            }
             action={
               <button
                 type="button"
@@ -292,7 +342,12 @@ export function OverviewPage({
             }
           />
           <div className="divide-y divide-navy-700/80">
-            {incidents.slice(0, 4).map((incident) => (
+            {incidents.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-slate-400">
+                No incidents recorded in Supabase yet.
+              </p>
+            ) : (
+              incidents.slice(0, 4).map((incident) => (
               <button
                 key={incident.id}
                 type="button"
@@ -317,7 +372,8 @@ export function OverviewPage({
                   <IncidentStatusBadge status={incident.status} />
                 </div>
               </button>
-            ))}
+            ))
+            )}
           </div>
         </Card>
       </section>

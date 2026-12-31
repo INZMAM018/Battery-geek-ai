@@ -28,6 +28,7 @@ interface IncidentsPageProps {
   technicians: Technician[];
   searchQuery: string;
   selectedIncidentId: string | null;
+  isSupabaseMode?: boolean;
   onSelectIncident: (incidentId: string) => void;
   onUpdateStatus: (incidentId: string, status: IncidentStatus) => void;
   onAssignTechnician: (incidentId: string, technicianId: string | null) => void;
@@ -53,6 +54,7 @@ export function IncidentsPage({
   technicians,
   searchQuery,
   selectedIncidentId,
+  isSupabaseMode = false,
   onSelectIncident,
   onUpdateStatus,
   onAssignTechnician,
@@ -124,7 +126,9 @@ export function IncidentsPage({
         }
       />
 
-      <DemoDataBanner note="Incidents and AI recommendations are placeholder demo records. Status changes and technician assignments update local React state only." />
+      {!isSupabaseMode ? (
+        <DemoDataBanner note="Incidents and AI recommendations are placeholder demo records. Status changes and technician assignments update local React state only." />
+      ) : null}
 
       {/* Compact status strip */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -165,8 +169,18 @@ export function IncidentsPage({
         <Card className="xl:col-span-7">
           <CardHeader
             title={`Incidents (${filtered.length})`}
-            subtitle="Select an incident to review fault evidence and demo recovery steps"
-            action={<DataSourceBadge source="demo" />}
+            subtitle="Select an incident to review fault evidence and recovery guidance"
+            action={
+              <DataSourceBadge
+                source={
+                  !isSupabaseMode
+                    ? 'demo'
+                    : incidents.some((i) => i.dataSource === 'real_hardware')
+                      ? 'real_hardware'
+                      : 'simulated'
+                }
+              />
+            }
           />
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-xs">

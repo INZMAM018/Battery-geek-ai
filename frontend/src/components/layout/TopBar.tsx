@@ -109,12 +109,12 @@ export function TopBar({
         ) : supabaseStatus.state === 'connected_empty' ? (
           <div className="hidden items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300 sm:flex">
             <Database className="h-3.5 w-3.5" />
-            <span>Supabase Ready · Demo Preview</span>
+            <span>Supabase Connected · No Data</span>
           </div>
         ) : supabaseStatus.state === 'error' ? (
           <div className="hidden items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-medium text-rose-300 sm:flex">
             <Database className="h-3.5 w-3.5" />
-            <span>Supabase Error · Demo Preview</span>
+            <span>Supabase Error</span>
           </div>
         ) : (
           <div className="hidden items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 sm:flex">

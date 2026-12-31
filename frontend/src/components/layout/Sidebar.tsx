@@ -142,7 +142,7 @@ export function Sidebar({
                 <span>Supabase Connected</span>
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-                {supabaseStatus.message ?? 'Tables are empty — showing demo preview.'}
+                {supabaseStatus.message ?? 'Connected. No database records yet.'}
               </p>
             </div>
           ) : supabaseStatus.state === 'error' ? (
@@ -152,7 +152,7 @@ export function Sidebar({
                 <span>Supabase Error</span>
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-                {supabaseStatus.message ?? 'Could not read tables.'} Showing demo preview.
+                {supabaseStatus.message ?? 'Could not read tables.'}
               </p>
             </div>
           ) : (

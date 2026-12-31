@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
+import { DataStateCard } from './components/ui/DataStateCard';
 import {
   DEMO_INCIDENTS,
   DEMO_STATIONS,
   DEMO_TECHNICIANS,
+  FLEET_TELEMETRY_24H,
 } from './lib/demoData';
-import { supabase } from './lib/supabase';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { fetchDashboardFromSupabase } from './lib/supabaseData';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { IncidentsPage } from './pages/IncidentsPage';
@@ -19,31 +21,52 @@ import type {
   Station,
   SupabaseStatus,
   Technician,
+  TelemetryPoint,
 } from './types';
 
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>('overview');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stations, setStations] = useState<Station[]>(DEMO_STATIONS);
-  const [technicians, setTechnicians] = useState<Technician[]>(DEMO_TECHNICIANS);
-  const [incidents, setIncidents] = useState<Incident[]>(DEMO_INCIDENTS);
+
+  // When Supabase is configured, start empty and load exclusively from the database.
+  // Demo arrays are only used when Supabase env vars are not configured at all.
+  const [stations, setStations] = useState<Station[]>(
+    isSupabaseConfigured ? [] : DEMO_STATIONS,
+  );
+  const [latestTelemetry, setLatestTelemetry] = useState<TelemetryPoint[]>(
+    isSupabaseConfigured ? [] : FLEET_TELEMETRY_24H,
+  );
+  const [technicians, setTechnicians] = useState<Technician[]>(
+    isSupabaseConfigured ? [] : DEMO_TECHNICIANS,
+  );
+  const [incidents, setIncidents] = useState<Incident[]>(
+    isSupabaseConfigured ? [] : DEMO_INCIDENTS,
+  );
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseStatus>({
-    state: supabase ? 'checking' : 'not_configured',
+    state: isSupabaseConfigured ? 'checking' : 'not_configured',
   });
 
   const [selectedStationId, setSelectedStationId] = useState<string | null>(
-    DEMO_STATIONS[0]?.id ?? null,
+    isSupabaseConfigured ? null : DEMO_STATIONS[0]?.id ?? null,
   );
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(
-    DEMO_INCIDENTS[0]?.id ?? null,
+    isSupabaseConfigured ? null : DEMO_INCIDENTS[0]?.id ?? null,
   );
 
+  const refreshTimerRef = useRef<number | null>(null);
+
   const loadSupabaseData = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+
     const result = await fetchDashboardFromSupabase();
     setSupabaseStatus(result.status);
 
-    if (result.status.state === 'connected_live') {
+    if (
+      result.status.state === 'connected_live' ||
+      result.status.state === 'connected_empty'
+    ) {
       setStations(result.stations);
+      setLatestTelemetry(result.latestTelemetry);
       setTechnicians(result.technicians);
       setIncidents(result.incidents);
       setSelectedStationId((prev) =>
@@ -59,39 +82,57 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    void loadSupabaseData();
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void loadSupabaseData();
+    }, 300);
+  }, [loadSupabaseData]);
 
-    if (!supabase) return;
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    void loadSupabaseData();
 
     const channel = supabase
       .channel('battery-geek-realtime')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'stations' },
-        () => void loadSupabaseData(),
+        scheduleRefresh,
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'telemetry' },
-        () => void loadSupabaseData(),
+        scheduleRefresh,
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'incidents' },
-        () => void loadSupabaseData(),
+        scheduleRefresh,
       )
       .subscribe();
 
     return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
       void supabase?.removeChannel(channel);
     };
-  }, [loadSupabaseData]);
+  }, [loadSupabaseData, scheduleRefresh]);
 
   const activeIncidents = useMemo(
     () => incidents.filter((incident) => incident.status !== 'resolved'),
     [incidents],
   );
+
+  const handleRetry = () => {
+    setSupabaseStatus({ state: 'checking' });
+    void loadSupabaseData();
+  };
 
   const handleOpenStation = (stationId: string) => {
     setSelectedStationId(stationId);
@@ -103,16 +144,13 @@ export default function App() {
     setActivePage('incidents');
   };
 
-  // Updates local React state immediately; persisting changes to Supabase
-  // happens via FastAPI backend (PATCH /api/incidents/:id) once wired up.
+  // Updates local React state immediately; persisting incident mutations
+  // goes through the FastAPI backend (PATCH /api/incidents/:id).
   const handleUpdateIncidentStatus = (
     incidentId: string,
     status: IncidentStatus,
   ) => {
-    const label =
-      supabaseStatus.state === 'connected_live'
-        ? 'Local only · Just now'
-        : 'Demo · Just now';
+    const label = isSupabaseConfigured ? 'Local only · Just now' : 'Demo · Just now';
     setIncidents((prev) =>
       prev.map((incident) =>
         incident.id === incidentId
@@ -126,10 +164,7 @@ export default function App() {
     incidentId: string,
     technicianId: string | null,
   ) => {
-    const label =
-      supabaseStatus.state === 'connected_live'
-        ? 'Local only · Just now'
-        : 'Demo · Just now';
+    const label = isSupabaseConfigured ? 'Local only · Just now' : 'Demo · Just now';
     setIncidents((prev) =>
       prev.map((incident) =>
         incident.id === incidentId
@@ -143,6 +178,11 @@ export default function App() {
     );
   };
 
+  const showLoadingState =
+    activePage !== 'analytics' && supabaseStatus.state === 'checking';
+  const showErrorState =
+    activePage !== 'analytics' && supabaseStatus.state === 'error';
+
   return (
     <AppShell
       activePage={activePage}
@@ -153,42 +193,67 @@ export default function App() {
       onSelectIncident={handleOpenIncident}
       supabaseStatus={supabaseStatus}
     >
-      {activePage === 'overview' ? (
+      {showLoadingState ? (
+        <DataStateCard
+          variant="loading"
+          title="Loading live data from Supabase..."
+          description="Fetching stations, latest telemetry, incidents, and technicians."
+        />
+      ) : null}
+
+      {showErrorState ? (
+        <DataStateCard
+          variant="error"
+          title="Could not load data from Supabase"
+          description={
+            supabaseStatus.message ??
+            'Check your VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, and table read grants.'
+          }
+          onRetry={handleRetry}
+        />
+      ) : null}
+
+      {!showLoadingState && !showErrorState && activePage === 'overview' ? (
         <OverviewPage
           stations={stations}
+          latestTelemetry={latestTelemetry}
           incidents={incidents}
+          isSupabaseMode={isSupabaseConfigured}
           onNavigate={setActivePage}
           onSelectStation={handleOpenStation}
           onSelectIncident={handleOpenIncident}
         />
       ) : null}
 
-      {activePage === 'stations' ? (
+      {!showLoadingState && !showErrorState && activePage === 'stations' ? (
         <StationsPage
           stations={stations}
           searchQuery={searchQuery}
           selectedStationId={selectedStationId}
+          isSupabaseMode={isSupabaseConfigured}
           onSelectStation={setSelectedStationId}
         />
       ) : null}
 
-      {activePage === 'incidents' ? (
+      {!showLoadingState && !showErrorState && activePage === 'incidents' ? (
         <IncidentsPage
           incidents={incidents}
           technicians={technicians}
           searchQuery={searchQuery}
           selectedIncidentId={selectedIncidentId}
+          isSupabaseMode={isSupabaseConfigured}
           onSelectIncident={setSelectedIncidentId}
           onUpdateStatus={handleUpdateIncidentStatus}
           onAssignTechnician={handleAssignTechnician}
         />
       ) : null}
 
-      {activePage === 'technicians' ? (
+      {!showLoadingState && !showErrorState && activePage === 'technicians' ? (
         <TechniciansPage
           technicians={technicians}
           incidents={incidents}
           searchQuery={searchQuery}
+          isSupabaseMode={isSupabaseConfigured}
           onSelectIncident={handleOpenIncident}
         />
       ) : null}

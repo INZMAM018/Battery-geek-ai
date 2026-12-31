@@ -14,7 +14,7 @@ import type {
 } from '../types';
 import { supabase } from './supabase';
 
-interface StationRow {
+export interface StationRow {
   id: string;
   name: string;
   region: string;
@@ -33,8 +33,9 @@ interface StationRow {
   last_heartbeat: string;
 }
 
-interface TelemetryRow {
+export interface TelemetryRow {
   station_id: string;
+  data_source?: Exclude<DataSource, 'demo'>;
   power_kw: number;
   voltage_v: number;
   current_a: number;
@@ -43,7 +44,7 @@ interface TelemetryRow {
   recorded_at: string;
 }
 
-interface TechnicianRow {
+export interface TechnicianRow {
   id: string;
   name: string;
   initials: string;
@@ -60,7 +61,7 @@ interface TechnicianRow {
   shift_window: string;
 }
 
-interface IncidentRow {
+export interface IncidentRow {
   id: string;
   station_id: string;
   title: string;
@@ -79,8 +80,10 @@ interface IncidentRow {
 export interface SupabaseDashboardResult {
   status: SupabaseStatus;
   stations: Station[];
+  latestTelemetry: TelemetryPoint[];
   technicians: Technician[];
   incidents: Incident[];
+  activeIncidents: Incident[];
 }
 
 function formatShortTime(iso: string): string {
@@ -165,8 +168,8 @@ function mapIncident(
       isDemoPlaceholder: true,
       summary:
         ai?.summary ??
-        'No Gemini analysis saved yet. Connect the FastAPI backend to analyze this incident.',
-      likelyRootCause: ai?.likelyRootCause ?? 'Pending backend diagnosis.',
+        'No diagnostic analysis saved yet. Run the backend agent to analyze this incident.',
+      likelyRootCause: ai?.likelyRootCause ?? 'Pending diagnosis.',
       confidenceLabel: ai?.confidenceLabel ?? 'Pending',
       recoverySteps: Array.isArray(ai?.recoverySteps) ? ai.recoverySteps : [],
       safetyNote:
@@ -176,99 +179,199 @@ function mapIncident(
   };
 }
 
+function aggregateFleetTelemetry(rows: TelemetryRow[]): TelemetryPoint[] {
+  const buckets = new Map<
+    string,
+    {
+      time: string;
+      powerKw: number;
+      voltageSum: number;
+      currentSum: number;
+      tempSum: number;
+      socSum: number;
+      count: number;
+    }
+  >();
+
+  for (const row of rows.slice().reverse()) {
+    const label = formatShortTime(row.recorded_at);
+    const existing = buckets.get(label) ?? {
+      time: label,
+      powerKw: 0,
+      voltageSum: 0,
+      currentSum: 0,
+      tempSum: 0,
+      socSum: 0,
+      count: 0,
+    };
+    existing.powerKw += Number(row.power_kw);
+    existing.voltageSum += Number(row.voltage_v);
+    existing.currentSum += Number(row.current_a);
+    existing.tempSum += Number(row.temperature_c);
+    existing.socSum += Number(row.soc_pct);
+    existing.count += 1;
+    buckets.set(label, existing);
+  }
+
+  return Array.from(buckets.values())
+    .slice(-16)
+    .map((bucket) => ({
+      time: bucket.time,
+      powerKw: Number(bucket.powerKw.toFixed(1)),
+      voltageV: Number((bucket.voltageSum / bucket.count).toFixed(1)),
+      currentA: Number((bucket.currentSum / bucket.count).toFixed(1)),
+      temperatureC: Number((bucket.tempSum / bucket.count).toFixed(1)),
+      socPct: Math.round(bucket.socSum / bucket.count),
+    }));
+}
+
+export async function fetchStations() {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  return supabase.from('stations').select('*').order('id');
+}
+
+export async function fetchLatestTelemetry(limit = 200) {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  return supabase
+    .from('telemetry')
+    .select('*')
+    .order('recorded_at', { ascending: false })
+    .limit(limit);
+}
+
+export async function fetchActiveIncidents() {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  return supabase
+    .from('incidents')
+    .select('*')
+    .neq('status', 'resolved')
+    .order('detected_at', { ascending: false });
+}
+
+export async function fetchIncidents() {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  return supabase
+    .from('incidents')
+    .select('*')
+    .order('detected_at', { ascending: false });
+}
+
+export async function fetchTechnicians() {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  return supabase.from('technicians').select('*').order('id');
+}
+
 export async function fetchDashboardFromSupabase(): Promise<SupabaseDashboardResult> {
   if (!supabase) {
     return {
       status: {
         state: 'not_configured',
-        message: 'Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env.local.',
+        message:
+          'Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local.',
       },
       stations: [],
+      latestTelemetry: [],
       technicians: [],
       incidents: [],
+      activeIncidents: [],
     };
   }
 
-  const [stationsRes, telemetryRes, techniciansRes, incidentsRes] =
-    await Promise.all([
-      supabase.from('stations').select('*').order('id'),
-      supabase
-        .from('telemetry')
-        .select('*')
-        .order('recorded_at', { ascending: false })
-        .limit(200),
-      supabase.from('technicians').select('*').order('id'),
-      supabase
-        .from('incidents')
-        .select('*')
-        .order('detected_at', { ascending: false }),
-    ]);
+  try {
+    const [stationsRes, telemetryRes, techniciansRes, incidentsRes] =
+      await Promise.all([
+        fetchStations(),
+        fetchLatestTelemetry(200),
+        fetchTechnicians(),
+        fetchIncidents(),
+      ]);
 
-  const firstError =
-    stationsRes.error ??
-    telemetryRes.error ??
-    techniciansRes.error ??
-    incidentsRes.error;
+    const firstError =
+      stationsRes.error ??
+      telemetryRes.error ??
+      techniciansRes.error ??
+      incidentsRes.error;
 
-  if (firstError) {
-    return {
-      status: { state: 'error', message: firstError.message },
-      stations: [],
-      technicians: [],
-      incidents: [],
-    };
-  }
+    if (firstError) {
+      return {
+        status: { state: 'error', message: firstError.message },
+        stations: [],
+        latestTelemetry: [],
+        technicians: [],
+        incidents: [],
+        activeIncidents: [],
+      };
+    }
 
-  const stationRows = (stationsRes.data ?? []) as StationRow[];
-  const telemetryRows = (telemetryRes.data ?? []) as TelemetryRow[];
-  const technicianRows = (techniciansRes.data ?? []) as TechnicianRow[];
-  const incidentRows = (incidentsRes.data ?? []) as IncidentRow[];
+    const stationRows = (stationsRes.data ?? []) as StationRow[];
+    const telemetryRows = (telemetryRes.data ?? []) as TelemetryRow[];
+    const technicianRows = (techniciansRes.data ?? []) as TechnicianRow[];
+    const incidentRows = (incidentsRes.data ?? []) as IncidentRow[];
 
-  if (
-    stationRows.length === 0 &&
-    technicianRows.length === 0 &&
-    incidentRows.length === 0
-  ) {
+    if (
+      stationRows.length === 0 &&
+      telemetryRows.length === 0 &&
+      technicianRows.length === 0 &&
+      incidentRows.length === 0
+    ) {
+      return {
+        status: {
+          state: 'connected_empty',
+          message:
+            'Connected to Supabase. Tables are currently empty — start the simulator to stream live readings.',
+        },
+        stations: [],
+        latestTelemetry: [],
+        technicians: [],
+        incidents: [],
+        activeIncidents: [],
+      };
+    }
+
+    const telemetryByStation = new Map<string, TelemetryPoint[]>();
+    for (const row of telemetryRows.slice().reverse()) {
+      const list = telemetryByStation.get(row.station_id) ?? [];
+      list.push(mapTelemetry(row));
+      telemetryByStation.set(row.station_id, list.slice(-20));
+    }
+
+    const stationNames = new Map<string, string>();
+    const stations = stationRows.map((row) => {
+      stationNames.set(row.id, row.name);
+      return mapStation(row, telemetryByStation.get(row.id) ?? []);
+    });
+
+    const incidents = incidentRows.map((row) => mapIncident(row, stationNames));
+    const activeIncidents = incidents.filter((inc) => inc.status !== 'resolved');
+
+    const technicians = technicianRows.map((row) => {
+      const activeCount = activeIncidents.filter(
+        (inc) => inc.assignedTechnicianId === row.id,
+      ).length;
+      return mapTechnician(row, activeCount);
+    });
+
     return {
       status: {
-        state: 'connected_empty',
-        message: 'Tables are ready but empty — showing demo preview until backend data is added.',
+        state: 'connected_live',
+        message: `${stations.length} stations · ${activeIncidents.length} active incidents · ${technicians.length} techs`,
       },
+      stations,
+      latestTelemetry: aggregateFleetTelemetry(telemetryRows),
+      technicians,
+      incidents,
+      activeIncidents,
+    };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Unexpected error connecting to Supabase.';
+    return {
+      status: { state: 'error', message },
       stations: [],
+      latestTelemetry: [],
       technicians: [],
       incidents: [],
+      activeIncidents: [],
     };
   }
-
-  const telemetryByStation = new Map<string, TelemetryPoint[]>();
-  for (const row of telemetryRows.slice().reverse()) {
-    const list = telemetryByStation.get(row.station_id) ?? [];
-    list.push(mapTelemetry(row));
-    telemetryByStation.set(row.station_id, list);
-  }
-
-  const stationNames = new Map<string, string>();
-  const stations = stationRows.map((row) => {
-    stationNames.set(row.id, row.name);
-    return mapStation(row, telemetryByStation.get(row.id) ?? []);
-  });
-
-  const incidents = incidentRows.map((row) => mapIncident(row, stationNames));
-
-  const technicians = technicianRows.map((row) => {
-    const activeCount = incidents.filter(
-      (inc) => inc.assignedTechnicianId === row.id && inc.status !== 'resolved',
-    ).length;
-    return mapTechnician(row, activeCount);
-  });
-
-  return {
-    status: {
-      state: 'connected_live',
-      message: `${stations.length} stations · ${incidents.length} incidents loaded from Supabase.`,
-    },
-    stations,
-    technicians,
-    incidents,
-  };
 }
