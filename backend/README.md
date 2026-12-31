@@ -78,7 +78,7 @@ Configure Gemini in `backend/.env` (optional — a safe deterministic fallback i
 
 ```env
 GEMINI_API_KEY=your-gemini-api-key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 CORS_ORIGINS=http://localhost:5173
 ```
 

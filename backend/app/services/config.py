@@ -21,7 +21,7 @@ class BackendConfig:
     fault_probability: float = 0.0
     request_timeout_seconds: float = 10.0
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     cors_origins: tuple[str, ...] = ("http://localhost:5173",)
 
     @property
@@ -56,7 +56,7 @@ def load_config(env_path: Path | None = None) -> BackendConfig:
 
     timeout = float(os.getenv("SUPABASE_TIMEOUT_SECONDS", "10"))
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173")
     cors_origins = tuple(
         origin.strip() for origin in raw_origins.split(",") if origin.strip()
